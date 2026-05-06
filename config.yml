@@ -1,0 +1,11 @@
+app:
+  name: Hospital PySpark Medallion Pipeline
+  environment: local
+
+paths:
+  raw: data/raw
+  bronze: data/bronze
+  silver: data/silver
+  gold: data/gold
+  rejected: data/rejected
+  logs: logs
