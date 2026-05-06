@@ -1,10 +1,7 @@
 import os
 import sys
-from pathlib import Path
 from pyspark.sql import SparkSession
 from delta import configure_spark_with_delta_pip
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def get_spark_session():
@@ -17,7 +14,7 @@ def get_spark_session():
 
     builder = (
         SparkSession.builder
-        .appName("Hospital Delta Medallion Pipeline")
+        .appName("Hospital Multi Format Medallion Pipeline")
         .master("local[*]")
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")

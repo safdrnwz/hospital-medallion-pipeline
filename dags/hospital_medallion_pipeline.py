@@ -16,12 +16,12 @@ default_args = {
 with DAG(
     dag_id="hospital_medallion_pipeline",
     default_args=default_args,
-    description="Hospital Delta Lake Medallion Pipeline",
+    description="Hospital Multi Format Medallion Pipeline",
     start_date=datetime(2024, 1, 1),
     schedule="*/2 * * * *",
     catchup=False,
     max_active_runs=1,
-    tags=["hospital", "pyspark", "delta", "medallion"],
+    tags=["hospital", "pyspark", "csv", "parquet", "delta", "medallion"],
 ) as dag:
 
     bronze_layer = BashOperator(

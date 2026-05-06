@@ -1,10 +1,10 @@
-from spark_session import get_spark_session, PROJECT_ROOT
+from spark_session import get_spark_session
+from config import GOLD_PATH
+from io_utils import read_data
 
 
 def show_gold():
     spark = get_spark_session()
-
-    gold_path = PROJECT_ROOT / "data" / "gold"
 
     tables = [
         "doctor_performance",
@@ -22,12 +22,8 @@ def show_gold():
     for table in tables:
         print(f"\n===== {table} =====")
 
-        (
-            spark.read
-            .format("delta")
-            .load(str(gold_path / table))
-            .show(truncate=False)
-        )
+        df = read_data(spark, GOLD_PATH / table)
+        df.show(truncate=False)
 
     spark.stop()
 

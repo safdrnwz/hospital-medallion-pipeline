@@ -8,15 +8,28 @@ from pyspark.sql.functions import (
     to_date,
 )
 
-from spark_session import get_spark_session, PROJECT_ROOT
+from spark_session import get_spark_session
 from logger_config import get_logger
+
+from config import (
+    BRONZE_PATH,
+    SILVER_PATH,
+)
+
+from io_utils import (
+    read_data,
+    write_data,
+)
 
 logger = get_logger("silver")
 
 
 def clean_string_columns(df):
+
     for field in df.schema.fields:
+
         if field.dataType.simpleString() == "string":
+
             name = field.name
 
             df = df.withColumn(name, trim(col(name)))
@@ -24,8 +37,13 @@ def clean_string_columns(df):
             df = df.withColumn(
                 name,
                 when(
-                    (col(name) == "")
-                    | lower(col(name)).isin("null", "none", "nan", "na"),
+                    (col(name) == "") |
+                    lower(col(name)).isin(
+                        "null",
+                        "none",
+                        "nan",
+                        "na"
+                    ),
                     None,
                 ).otherwise(col(name)),
             )
@@ -33,8 +51,14 @@ def clean_string_columns(df):
     return df
 
 
-def clean_numeric_column(df, column_name, data_type="double"):
+def clean_numeric_column(
+    df,
+    column_name,
+    data_type="double"
+):
+
     if column_name in df.columns:
+
         df = df.withColumn(
             column_name,
             regexp_replace(
@@ -48,43 +72,74 @@ def clean_numeric_column(df, column_name, data_type="double"):
 
 
 def clean_phone_column(df, column_name):
+
     if column_name in df.columns:
+
         df = df.withColumn(
             column_name,
-            regexp_replace(col(column_name).cast("string"), "[^0-9]", ""),
+            regexp_replace(
+                col(column_name).cast("string"),
+                "[^0-9]",
+                "",
+            ),
         )
 
         df = df.withColumn(
             column_name,
-            when(col(column_name) == "", None).otherwise(col(column_name)),
+            when(
+                col(column_name) == "",
+                None
+            ).otherwise(col(column_name)),
         )
 
     return df
 
 
 def clean_email_column(df, column_name):
+
     if column_name in df.columns:
-        df = df.withColumn(column_name, lower(trim(col(column_name))))
 
         df = df.withColumn(
             column_name,
-            when(col(column_name) == "", None).otherwise(col(column_name)),
+            lower(trim(col(column_name)))
+        )
+
+        df = df.withColumn(
+            column_name,
+            when(
+                col(column_name) == "",
+                None
+            ).otherwise(col(column_name)),
         )
 
     return df
 
 
 def clean_date_column(df, column_name):
+
     if column_name in df.columns:
+
         df = df.withColumn(
             column_name,
             when(
-                to_date(col(column_name), "yyyy-MM-dd").isNotNull(),
-                to_date(col(column_name), "yyyy-MM-dd"),
+                to_date(
+                    col(column_name),
+                    "yyyy-MM-dd"
+                ).isNotNull(),
+                to_date(
+                    col(column_name),
+                    "yyyy-MM-dd"
+                ),
             )
             .when(
-                to_date(col(column_name), "dd-MM-yyyy").isNotNull(),
-                to_date(col(column_name), "dd-MM-yyyy"),
+                to_date(
+                    col(column_name),
+                    "dd-MM-yyyy"
+                ).isNotNull(),
+                to_date(
+                    col(column_name),
+                    "dd-MM-yyyy"
+                ),
             )
             .otherwise(None),
         )
@@ -93,25 +148,64 @@ def clean_date_column(df, column_name):
 
 
 def run_silver():
+
     spark = get_spark_session()
 
-    bronze = PROJECT_ROOT / "data" / "bronze"
-    silver = PROJECT_ROOT / "data" / "silver"
-    silver.mkdir(parents=True, exist_ok=True)
+    SILVER_PATH.mkdir(
+        parents=True,
+        exist_ok=True
+    )
 
-    logger.info("Reading bronze Delta tables")
+    logger.info("Reading bronze datasets")
 
-    patients = spark.read.format("delta").load(str(bronze / "patients"))
-    doctors = spark.read.format("delta").load(str(bronze / "doctors"))
-    appointments = spark.read.format("delta").load(str(bronze / "appointments"))
-    treatments = spark.read.format("delta").load(str(bronze / "treatments"))
-    billing = spark.read.format("delta").load(str(bronze / "billing"))
+    patients = read_data(
+        spark,
+        BRONZE_PATH / "patients"
+    )
+
+    doctors = read_data(
+        spark,
+        BRONZE_PATH / "doctors"
+    )
+
+    appointments = read_data(
+        spark,
+        BRONZE_PATH / "appointments"
+    )
+
+    treatments = read_data(
+        spark,
+        BRONZE_PATH / "treatments"
+    )
+
+    billing = read_data(
+        spark,
+        BRONZE_PATH / "billing"
+    )
+
+    # Patients
 
     patients = clean_string_columns(patients)
-    patients = clean_date_column(patients, "date_of_birth")
-    patients = clean_date_column(patients, "registration_date")
-    patients = clean_phone_column(patients, "contact_number")
-    patients = clean_email_column(patients, "email")
+
+    patients = clean_date_column(
+        patients,
+        "date_of_birth"
+    )
+
+    patients = clean_date_column(
+        patients,
+        "registration_date"
+    )
+
+    patients = clean_phone_column(
+        patients,
+        "contact_number"
+    )
+
+    patients = clean_email_column(
+        patients,
+        "email"
+    )
 
     patients = (
         patients
@@ -121,15 +215,36 @@ def run_silver():
 
     patients = patients.withColumn(
         "gender",
-        when(upper(col("gender")).isin("M", "MALE"), "Male")
-        .when(upper(col("gender")).isin("F", "FEMALE"), "Female")
+        when(
+            upper(col("gender")).isin("M", "MALE"),
+            "Male"
+        )
+        .when(
+            upper(col("gender")).isin("F", "FEMALE"),
+            "Female"
+        )
         .otherwise("Unknown"),
     )
 
+    # Doctors
+
     doctors = clean_string_columns(doctors)
-    doctors = clean_phone_column(doctors, "phone_number")
-    doctors = clean_email_column(doctors, "email")
-    doctors = clean_numeric_column(doctors, "years_experience", "int")
+
+    doctors = clean_phone_column(
+        doctors,
+        "phone_number"
+    )
+
+    doctors = clean_email_column(
+        doctors,
+        "email"
+    )
+
+    doctors = clean_numeric_column(
+        doctors,
+        "years_experience",
+        "int"
+    )
 
     doctors = (
         doctors
@@ -139,13 +254,27 @@ def run_silver():
 
     doctors = doctors.withColumn(
         "years_experience",
-        when(col("years_experience").isNull(), 0)
-        .when(col("years_experience") < 0, 0)
+        when(
+            col("years_experience").isNull(),
+            0
+        )
+        .when(
+            col("years_experience") < 0,
+            0
+        )
         .otherwise(col("years_experience")),
     )
 
-    appointments = clean_string_columns(appointments)
-    appointments = clean_date_column(appointments, "appointment_date")
+    # Appointments
+
+    appointments = clean_string_columns(
+        appointments
+    )
+
+    appointments = clean_date_column(
+        appointments,
+        "appointment_date"
+    )
 
     appointments = (
         appointments
@@ -157,15 +286,47 @@ def run_silver():
 
     appointments = appointments.withColumn(
         "status",
-        when(lower(col("status")).isin("completed", "complete", "done"), "Completed")
-        .when(lower(col("status")).isin("cancelled", "canceled"), "Cancelled")
-        .when(lower(col("status")).isin("scheduled", "booked"), "Scheduled")
+        when(
+            lower(col("status")).isin(
+                "completed",
+                "complete",
+                "done"
+            ),
+            "Completed"
+        )
+        .when(
+            lower(col("status")).isin(
+                "cancelled",
+                "canceled"
+            ),
+            "Cancelled"
+        )
+        .when(
+            lower(col("status")).isin(
+                "scheduled",
+                "booked"
+            ),
+            "Scheduled"
+        )
         .otherwise("Unknown"),
     )
 
-    treatments = clean_string_columns(treatments)
-    treatments = clean_date_column(treatments, "treatment_date")
-    treatments = clean_numeric_column(treatments, "cost", "double")
+    # Treatments
+
+    treatments = clean_string_columns(
+        treatments
+    )
+
+    treatments = clean_date_column(
+        treatments,
+        "treatment_date"
+    )
+
+    treatments = clean_numeric_column(
+        treatments,
+        "cost",
+        "double"
+    )
 
     treatments = (
         treatments
@@ -176,14 +337,33 @@ def run_silver():
 
     treatments = treatments.withColumn(
         "cost",
-        when(col("cost").isNull(), 0.0)
-        .when(col("cost") < 0, 0.0)
+        when(
+            col("cost").isNull(),
+            0.0
+        )
+        .when(
+            col("cost") < 0,
+            0.0
+        )
         .otherwise(col("cost")),
     )
 
-    billing = clean_string_columns(billing)
-    billing = clean_date_column(billing, "bill_date")
-    billing = clean_numeric_column(billing, "amount", "double")
+    # Billing
+
+    billing = clean_string_columns(
+        billing
+    )
+
+    billing = clean_date_column(
+        billing,
+        "bill_date"
+    )
+
+    billing = clean_numeric_column(
+        billing,
+        "amount",
+        "double"
+    )
 
     billing = (
         billing
@@ -194,21 +374,47 @@ def run_silver():
 
     billing = billing.withColumn(
         "amount",
-        when(col("amount").isNull(), 0.0)
-        .when(col("amount") < 0, 0.0)
+        when(
+            col("amount").isNull(),
+            0.0
+        )
+        .when(
+            col("amount") < 0,
+            0.0
+        )
         .otherwise(col("amount")),
     )
 
     billing = billing.withColumn(
         "payment_status",
-        when(lower(col("payment_status")).isin("paid", "complete", "completed"), "Paid")
-        .when(lower(col("payment_status")).isin("unpaid", "pending", "due"), "Unpaid")
+        when(
+            lower(col("payment_status")).isin(
+                "paid",
+                "complete",
+                "completed"
+            ),
+            "Paid"
+        )
+        .when(
+            lower(col("payment_status")).isin(
+                "unpaid",
+                "pending",
+                "due"
+            ),
+            "Unpaid"
+        )
         .otherwise("Unknown"),
     )
 
+    # Fact table
+
     fact_appointments = (
         appointments
-        .join(treatments, "appointment_id", "left")
+        .join(
+            treatments,
+            "appointment_id",
+            "left"
+        )
         .join(
             billing.select(
                 "patient_id",
@@ -224,30 +430,25 @@ def run_silver():
         .dropDuplicates()
     )
 
-    logger.info("Writing silver Delta tables")
+    logger.info("Writing silver datasets")
 
-    (
-        patients.write
-        .format("delta")
-        .mode("overwrite")
-        .save(str(silver / "dim_patients"))
+    write_data(
+        patients,
+        SILVER_PATH / "dim_patients"
     )
 
-    (
-        doctors.write
-        .format("delta")
-        .mode("overwrite")
-        .save(str(silver / "dim_doctors"))
+    write_data(
+        doctors,
+        SILVER_PATH / "dim_doctors"
     )
 
-    (
-        fact_appointments.write
-        .format("delta")
-        .mode("overwrite")
-        .save(str(silver / "fact_appointments"))
+    write_data(
+        fact_appointments,
+        SILVER_PATH / "fact_appointments"
     )
 
     spark.stop()
+
     logger.info("Silver layer completed")
 
 
